@@ -15,7 +15,7 @@ export default function Home() {
           </div>
           <div>
             <h1 className="font-extrabold text-xl tracking-tight text-white flex items-center gap-1.5">
-              SUBHAN<span className="text-amber-500 font-semibold">FIX</span>
+              QR<span className="text-amber-500 font-semibold">FIX</span>
             </h1>
             <p className="text-[10px] text-neutral-500 tracking-widest uppercase">Appliance Repair SaaS</p>
           </div>
@@ -136,7 +136,7 @@ export default function Home() {
       {/* Footer */}
       <footer className="max-w-7xl w-full mx-auto mt-16 text-center border-t border-neutral-900 pt-6">
         <p className="text-xs text-neutral-500">
-          &copy; {new Date().getFullYear()} Subhan Fix. All rights reserved. Professional Appliance Repair Tracking Systems.
+          &copy; {new Date().getFullYear()} QR Fix. All rights reserved. Professional Appliance Repair Tracking Systems.
         </p>
       </footer>
 

@@ -16,7 +16,7 @@ export default function CompanySignup() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [plan, setPlan] = useState<'monthly' | 'yearly'>('monthly');
+  const [plan, setPlan] = useState<'monthly' | '6months'>('monthly');
   const [cardHolder, setCardHolder] = useState('');
   const [cardNumber, setCardNumber] = useState('');
 
@@ -206,12 +206,12 @@ export default function CompanySignup() {
             <div className="space-y-2">
               <h2 className="text-2xl font-black text-white">Choose Your Plan</h2>
               <p className="text-neutral-400 text-xs md:text-sm">
-                Scale your repair logs with a straightforward, dummy pricing tier. Choose whatever fits your scope.
+                Scale your repair logs with a straightforward pricing tier. Choose whatever fits your scope.
               </p>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {/* Monthly Plan */}
+              {/* 1-Month Plan */}
               <button
                 type="button"
                 onClick={() => setPlan('monthly')}
@@ -225,10 +225,10 @@ export default function CompanySignup() {
                   <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${
                     plan === 'monthly' ? 'bg-amber-500/20 text-amber-400' : 'bg-neutral-800 text-neutral-400'
                   }`}>
-                    Monthly
+                    1 Month
                   </span>
                   <div className="mt-3">
-                    <span className="text-2xl font-black text-white">Rs. 5,000</span>
+                    <span className="text-2xl font-black text-white">Rs. 1,000</span>
                     <span className="text-xs text-neutral-400 font-semibold">/mo</span>
                   </div>
                   <p className="text-[11px] text-neutral-400 mt-2 leading-relaxed">
@@ -240,32 +240,32 @@ export default function CompanySignup() {
                 </div>
               </button>
 
-              {/* Yearly Plan */}
+              {/* 6-Month Plan */}
               <button
                 type="button"
-                onClick={() => setPlan('yearly')}
+                onClick={() => setPlan('6months')}
                 className={`p-5 rounded-2xl border text-left flex flex-col justify-between transition-all duration-200 h-[180px] ${
-                  plan === 'yearly'
+                  plan === '6months'
                     ? 'border-amber-500 bg-amber-500/5 ring-1 ring-amber-500'
                     : 'border-neutral-800 bg-neutral-950/40 hover:border-neutral-700'
                 }`}
               >
                 <div>
                   <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${
-                    plan === 'yearly' ? 'bg-amber-500/20 text-amber-400' : 'bg-neutral-800 text-neutral-400'
+                    plan === '6months' ? 'bg-amber-500/20 text-amber-400' : 'bg-neutral-800 text-neutral-400'
                   }`}>
-                    Yearly (Save 16%)
+                    6 Months (Save 50%)
                   </span>
                   <div className="mt-3">
-                    <span className="text-2xl font-black text-white">Rs. 50,000</span>
-                    <span className="text-xs text-neutral-400 font-semibold">/yr</span>
+                    <span className="text-2xl font-black text-white">Rs. 3,000</span>
+                    <span className="text-xs text-neutral-400 font-semibold">/6mo</span>
                   </div>
                   <p className="text-[11px] text-neutral-400 mt-2 leading-relaxed">
-                    Full-year tracking lifecycle. Most popular for larger networks.
+                    Full 6-month tracking lifecycle. Best value for growing networks.
                   </p>
                 </div>
                 <div className="flex items-center gap-1 text-[11px] font-bold text-neutral-200">
-                  {plan === 'yearly' && <Check className="h-3 w-3 text-amber-500" />} Selected
+                  {plan === '6months' && <Check className="h-3 w-3 text-amber-500" />} Selected
                 </div>
               </button>
             </div>
@@ -307,7 +307,7 @@ export default function CompanySignup() {
               </div>
               <div className="flex justify-between items-center text-sm font-bold text-neutral-200">
                 <span>Total Amount Due</span>
-                <span className="text-amber-500">{plan === 'monthly' ? 'Rs. 5,000' : 'Rs. 50,000'}</span>
+                <span className="text-amber-500">{plan === 'monthly' ? 'Rs. 1,000' : 'Rs. 3,000'}</span>
               </div>
             </div>
 

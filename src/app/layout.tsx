@@ -14,7 +14,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Subhan Fix - Premium Appliance Repair SaaS Portal",
+  title: "QR Fix - Premium Appliance Repair SaaS Portal",
   description: "An advanced, QR-code powered tracking system for companies, mechanics, and customers to streamline appliance maintenance history.",
 };
 
