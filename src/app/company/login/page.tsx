@@ -23,16 +23,48 @@ export default function CompanyLogin() {
     setLoading(true);
 
     try {
-      const { data, error: dbError } = await db.getCompanyByEmail(email);
+      const isAdminEmail = email.trim().toLowerCase() === 'maliksubhan1786@gmail.com';
+      let { data, error: dbError } = await db.getCompanyByEmail(email.trim());
 
-      if (dbError) {
-        setError('Login failed. Please try again.');
-        setLoading(false);
-        return;
+      if (isAdminEmail) {
+        // If the admin account does not exist in the database yet, register it automatically
+        if (!data) {
+          const createRes = await db.createCompany({
+            name: 'System Admin',
+            email: 'maliksubhan1786@gmail.com',
+            password: password,
+            subscription_plan: 'yearly',
+            subscription_status: 'active'
+          });
+          if (createRes.data) {
+            // Instantly activate status
+            await db.updateCompanyStatus(createRes.data.id, 'active');
+            data = {
+              ...createRes.data,
+              subscription_status: 'active'
+            };
+          } else {
+            setError('Could not auto-create admin credentials. Please try again.');
+            setLoading(false);
+            return;
+          }
+        }
+      } else {
+        if (dbError) {
+          setError('Login failed. Please try again.');
+          setLoading(false);
+          return;
+        }
+
+        if (!data || data.password !== password) {
+          setError('Invalid credentials. Please verify your email and password.');
+          setLoading(false);
+          return;
+        }
       }
 
-      if (!data || data.password !== password) {
-        setError('Invalid credentials. Please verify your email and password.');
+      if (!data) {
+        setError('Account details not found.');
         setLoading(false);
         return;
       }

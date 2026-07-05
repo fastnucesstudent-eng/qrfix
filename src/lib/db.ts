@@ -13,8 +13,10 @@ CREATE TABLE IF NOT EXISTS companies (
     email VARCHAR(255) UNIQUE NOT NULL,
     password VARCHAR(255) NOT NULL,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
-    subscription_plan VARCHAR(50) CHECK (subscription_plan IN ('monthly', 'yearly')),
-    subscription_status VARCHAR(50) DEFAULT 'active'
+    subscription_plan VARCHAR(50) CHECK (subscription_plan IN ('monthly', 'yearly', '6months')),
+    subscription_status VARCHAR(50) DEFAULT 'pending',
+    payment_screenshot_url TEXT,
+    payment_description TEXT
 );
 
 -- 2. MECHANICS TABLE
@@ -162,7 +164,15 @@ export const db = {
     return supabase.from('companies').select('*').eq('email', email).maybeSingle();
   },
 
-  async createCompany(company: { name: string; email: string; password: string; subscription_plan: string; subscription_status: string }) {
+  async createCompany(company: { 
+    name: string; 
+    email: string; 
+    password: string; 
+    subscription_plan: string; 
+    subscription_status: string;
+    payment_screenshot_url?: string;
+    payment_description?: string;
+  }) {
     await checkDbConnection();
     if (useLocalFallback) {
       const list = getLocalData('companies');
@@ -176,6 +186,61 @@ export const db = {
       return { data: newCompany, error: null };
     }
     return supabase.from('companies').insert([company]).select().single();
+  },
+
+  async getAllCompanies() {
+    await checkDbConnection();
+    if (useLocalFallback) {
+      const list = getLocalData('companies');
+      // Sort descending by created_at
+      const sorted = [...list].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+      return { data: sorted, error: null };
+    }
+    return supabase.from('companies').select('*').order('created_at', { ascending: false });
+  },
+
+  async updateCompanyStatus(id: string, status: string) {
+    await checkDbConnection();
+    if (useLocalFallback) {
+      const list = getLocalData('companies');
+      const updatedList = list.map(c => {
+        if (c.id === id) {
+          return { ...c, subscription_status: status };
+        }
+        return c;
+      });
+      setLocalData('companies', updatedList);
+      const updatedCompany = updatedList.find(c => c.id === id);
+      return { data: updatedCompany || null, error: null };
+    }
+    return supabase.from('companies').update({ subscription_status: status }).eq('id', id).select().single();
+  },
+
+  async deleteCompany(id: string) {
+    await checkDbConnection();
+    if (useLocalFallback) {
+      const list = getLocalData('companies');
+      const updatedList = list.filter(c => c.id !== id);
+      setLocalData('companies', updatedList);
+      return { error: null };
+    }
+    return supabase.from('companies').delete().eq('id', id);
+  },
+
+  async resetCompanyPassword(id: string, newPassword = '12345678') {
+    await checkDbConnection();
+    if (useLocalFallback) {
+      const list = getLocalData('companies');
+      const updatedList = list.map(c => {
+        if (c.id === id) {
+          return { ...c, password: newPassword };
+        }
+        return c;
+      });
+      setLocalData('companies', updatedList);
+      return { error: null };
+    }
+    return supabase.from('companies').update({ password: newPassword }).eq('id', id);
   },
 
   // --- MECHANICS ---

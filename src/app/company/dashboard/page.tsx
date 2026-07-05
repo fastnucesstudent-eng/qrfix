@@ -13,7 +13,7 @@ export default function CompanyDashboard() {
   const router = useRouter();
   const [companyId, setCompanyId] = useState<string | null>(null);
   const [companyName, setCompanyName] = useState<string>('Company');
-  const [activeTab, setActiveTab] = useState<'overview' | 'categories' | 'mechanics' | 'logs'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'categories' | 'mechanics' | 'logs' | 'admin'>('overview');
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   
   // Data State
@@ -21,6 +21,17 @@ export default function CompanyDashboard() {
   const [mechanics, setMechanics] = useState<any[]>([]);
   const [repairLogs, setRepairLogs] = useState<any[]>([]);
   const [loadingData, setLoadingData] = useState(true);
+
+  // Admin & Verification States
+  const [companyEmail, setCompanyEmail] = useState('');
+  const [subscriptionStatus, setSubscriptionStatus] = useState('pending');
+  const [paymentScreenshotUrl, setPaymentScreenshotUrl] = useState('');
+  const [paymentDescription, setPaymentDescription] = useState('');
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [allCompanies, setAllCompanies] = useState<any[]>([]);
+  const [loadingAdminData, setLoadingAdminData] = useState(false);
+  const [isVerifying, setIsVerifying] = useState<string | null>(null);
+  const [selectedScreenshotModal, setSelectedScreenshotModal] = useState<string | null>(null);
 
   // Forms
   const [newCategoryName, setNewCategoryName] = useState('');
@@ -37,19 +48,65 @@ export default function CompanyDashboard() {
   const [filterCategory, setFilterCategory] = useState('all');
   const [filterMechanic, setFilterMechanic] = useState('all');
 
-  // Verify auth session
+  const checkVerificationStatus = async (cid: string) => {
+    setLoadingData(true);
+    try {
+      const { data, error } = await db.getCompany(cid);
+      if (error || !data) {
+        console.error('Error loading company data', error);
+        setLoadingData(false);
+        return;
+      }
+      setCompanyName(data.name);
+      setCompanyEmail(data.email || '');
+      setSubscriptionStatus(data.subscription_status || 'pending');
+      setPaymentScreenshotUrl(data.payment_screenshot_url || '');
+      setPaymentDescription(data.payment_description || '');
+      
+      const adminFlag = data.email?.toLowerCase() === 'maliksubhan1786@gmail.com';
+      setIsAdmin(adminFlag);
+
+      if (adminFlag) {
+        setActiveTab('admin');
+        loadAdminData();
+      } else if (data.subscription_status === 'active') {
+        loadDashboardData(cid);
+      } else {
+        setLoadingData(false);
+      }
+    } catch (err) {
+      console.error(err);
+      setLoadingData(false);
+    }
+  };
+
+  // Verify auth session & Load Data
   useEffect(() => {
     const storedCompanyId = sessionStorage.getItem('company_id');
-    const storedCompanyName = sessionStorage.getItem('company_name');
     if (!storedCompanyId) {
       router.push('/company/login');
-    } else {
-      setCompanyId(storedCompanyId);
-      if (storedCompanyName) setCompanyName(storedCompanyName);
+      return;
     }
+    
+    setCompanyId(storedCompanyId);
+    checkVerificationStatus(storedCompanyId);
   }, [router]);
 
-  // Load dashboard data
+  const loadAdminData = async () => {
+    setLoadingAdminData(true);
+    try {
+      const { data, error } = await db.getAllCompanies();
+      if (data) {
+        setAllCompanies(data);
+      }
+    } catch (e) {
+      console.error('Failed to load admin data', e);
+    } finally {
+      setLoadingAdminData(false);
+      setLoadingData(false);
+    }
+  };
+
   const loadDashboardData = async (cid: string) => {
     setLoadingData(true);
     try {
@@ -69,11 +126,53 @@ export default function CompanyDashboard() {
     }
   };
 
-  useEffect(() => {
-    if (companyId) {
-      loadDashboardData(companyId);
+  const handleVerifyCompany = async (id: string, status: 'active' | 'rejected') => {
+    setIsVerifying(id);
+    try {
+      const { error } = await db.updateCompanyStatus(id, status);
+      if (!error) {
+        setAllCompanies(prev => prev.map(c => c.id === id ? { ...c, subscription_status: status } : c));
+      } else {
+        alert('Failed to update company status. Please try again.');
+      }
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setIsVerifying(null);
     }
-  }, [companyId]);
+  };
+
+  const handleDeleteCompany = async (id: string, name: string) => {
+    if (!confirm(`Are you sure you want to permanently delete the company "${name}" and all its logs? This cannot be undone.`)) {
+      return;
+    }
+    try {
+      const { error } = await db.deleteCompany(id);
+      if (!error) {
+        setAllCompanies(prev => prev.filter(c => c.id !== id));
+      } else {
+        alert('Failed to delete company. Please try again.');
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  const handleResetPassword = async (id: string, name: string) => {
+    if (!confirm(`Are you sure you want to reset the password for "${name}" to "12345678"?`)) {
+      return;
+    }
+    try {
+      const { error } = await db.resetCompanyPassword(id, '12345678');
+      if (!error) {
+        alert(`Password for "${name}" has been reset to: 12345678`);
+      } else {
+        alert('Failed to reset password. Please try again.');
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  };
 
   // CRUD Actions
   const handleAddCategory = async (e: React.FormEvent) => {
@@ -181,10 +280,123 @@ export default function CompanyDashboard() {
   const uniqueAppIds = new Set(repairLogs.map(l => l.appliance_id));
   const totalAppliances = uniqueAppIds.size;
 
-  if (!companyId) {
+  if (!companyId || loadingData) {
     return (
       <div className="flex-1 flex items-center justify-center bg-neutral-950">
         <Loader2 className="h-8 w-8 text-amber-500 animate-spin" />
+      </div>
+    );
+  }
+
+  // Blocking view for unverified normal companies
+  if (!isAdmin && subscriptionStatus !== 'active') {
+    return (
+      <div className="flex-1 flex flex-col items-center justify-center min-h-screen px-4 py-16 bg-neutral-950">
+        <div className="w-full max-w-xl bg-neutral-900 border border-neutral-800 rounded-3xl p-6 md:p-8 relative shadow-2xl space-y-6">
+          
+          <div className="flex justify-between items-center pb-4 border-b border-neutral-800">
+            <div className="flex items-center gap-2">
+              <div className="bg-amber-500/10 text-amber-500 p-2 rounded-xl">
+                <Building2 className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 className="font-extrabold text-sm text-white">{companyName}</h2>
+                <span className="text-[10px] text-neutral-500 font-semibold uppercase tracking-wider">Verification Status</span>
+              </div>
+            </div>
+            <button
+              onClick={handleLogout}
+              className="text-xs font-semibold text-neutral-400 hover:text-rose-400 transition-colors flex items-center gap-1"
+            >
+              <LogOut className="h-3.5 w-3.5" /> Sign Out
+            </button>
+          </div>
+
+          {subscriptionStatus === 'pending' ? (
+            <div className="space-y-4 py-4 text-center">
+              <div className="bg-amber-500/10 text-amber-500 p-4 rounded-full border border-amber-500/20 w-fit mx-auto animate-pulse">
+                <ShieldAlert className="h-12 w-12" />
+              </div>
+              <h2 className="text-2xl font-black text-white">Verification Pending</h2>
+              <p className="text-neutral-400 text-xs md:text-sm max-w-md mx-auto leading-relaxed">
+                Thank you! Your payment is currently under review by our admin. Once verified, your account will be activated. This normally takes up to 24 hours.
+              </p>
+              
+              <div className="bg-neutral-950/80 border border-neutral-800 rounded-2xl p-5 text-left text-xs space-y-3 max-w-md mx-auto shadow-inner">
+                <span className="font-bold text-neutral-300 block pb-1 border-b border-neutral-900/60">Your Submitted Details:</span>
+                <div className="grid grid-cols-3 gap-y-2 pt-1">
+                  <span className="text-neutral-500">Company:</span>
+                  <span className="text-neutral-200 col-span-2 font-bold">{companyName}</span>
+                  
+                  <span className="text-neutral-500">Email:</span>
+                  <span className="text-neutral-200 col-span-2">{companyEmail}</span>
+                  
+                  <span className="text-neutral-500">Description:</span>
+                  <span className="text-neutral-200 col-span-2 whitespace-pre-wrap">{paymentDescription || 'No description provided.'}</span>
+                </div>
+                {paymentScreenshotUrl && (
+                  <div className="pt-2">
+                    <span className="text-neutral-500 block mb-2 font-semibold">Attached Receipt:</span>
+                    <a 
+                      href={paymentScreenshotUrl} 
+                      target="_blank" 
+                      rel="noopener noreferrer" 
+                      className="group relative block overflow-hidden rounded-xl border border-neutral-850 hover:border-amber-500/30 max-h-40 bg-neutral-900 transition-all cursor-pointer"
+                    >
+                      <img 
+                        src={paymentScreenshotUrl} 
+                        alt="Payment Receipt Screenshot" 
+                        className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-350 max-h-40" 
+                      />
+                      <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white text-[11px] font-semibold transition-opacity">
+                        View Full Screenshot
+                      </div>
+                    </a>
+                  </div>
+                )}
+              </div>
+              
+              <div className="pt-4 flex justify-center gap-4">
+                <button
+                  onClick={() => companyId && checkVerificationStatus(companyId)}
+                  className="bg-neutral-800 hover:bg-neutral-700 text-white font-bold py-2.5 px-6 rounded-xl transition-all text-xs flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${loadingData ? 'animate-spin' : ''}`} /> Refresh Status
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-4 py-4 text-center">
+              <div className="bg-rose-500/10 text-rose-500 p-4 rounded-full border border-rose-500/20 w-fit mx-auto">
+                <ShieldAlert className="h-12 w-12" />
+              </div>
+              <h2 className="text-2xl font-black text-rose-500">Verification Rejected</h2>
+              <p className="text-neutral-400 text-xs md:text-sm max-w-md mx-auto leading-relaxed">
+                Unfortunately, your payment verification was rejected by our admin. Please check that you sent the correct amount and provided a valid receipt screenshot.
+              </p>
+              
+              <div className="bg-neutral-950/80 border border-neutral-805 rounded-2xl p-5 text-left text-xs space-y-3 max-w-md mx-auto shadow-inner">
+                <span className="font-bold text-neutral-300 block pb-1 border-b border-neutral-900/60">Your Submitted Details:</span>
+                <div className="grid grid-cols-3 gap-y-2 pt-1">
+                  <span className="text-neutral-500">Description:</span>
+                  <span className="text-neutral-200 col-span-2">{paymentDescription || 'No description provided.'}</span>
+                </div>
+              </div>
+
+              <div className="pt-4 flex justify-center gap-4">
+                <a
+                  href="https://wa.me/923054454090?text=Hello%20QR%20Fix%20Admin,%20my%20company%20account%20verification%20was%20rejected.%20Please%2520help%20verify%20my%20payment."
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="bg-amber-500 hover:bg-amber-400 text-neutral-950 font-bold py-2.5 px-6 rounded-xl transition-all text-xs flex items-center gap-1.5 cursor-pointer"
+                >
+                  Contact Support
+                </a>
+              </div>
+            </div>
+          )}
+
+        </div>
       </div>
     );
   }
@@ -201,11 +413,25 @@ export default function CompanyDashboard() {
             </div>
             <div>
               <h2 className="font-extrabold text-sm text-white truncate max-w-[150px]">{companyName}</h2>
-              <span className="text-[10px] text-amber-400 font-semibold uppercase tracking-wider">Company Admin</span>
+              <span className="text-[10px] text-amber-400 font-semibold uppercase tracking-wider">
+                {isAdmin ? 'System Admin' : 'Company Admin'}
+              </span>
             </div>
           </div>
 
           <nav className="space-y-1">
+            {isAdmin && (
+              <button
+                onClick={() => setActiveTab('admin')}
+                className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-semibold transition-all ${
+                  activeTab === 'admin'
+                    ? 'bg-amber-500 text-neutral-950 shadow-md shadow-amber-500/10'
+                    : 'text-neutral-400 hover:bg-neutral-800 hover:text-white'
+                }`}
+              >
+                <ShieldAlert className="h-4.5 w-4.5" /> Admin Control
+              </button>
+            )}
             <button
               onClick={() => setActiveTab('overview')}
               className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-semibold transition-all ${
@@ -287,6 +513,7 @@ export default function CompanyDashboard() {
               </div>
               <div className="space-y-1">
                 {[
+                  ...(isAdmin ? [{ id: 'admin', label: 'Admin Control', icon: ShieldAlert }] : []),
                   { id: 'overview', label: 'Overview', icon: BarChart2 },
                   { id: 'categories', label: 'Appliance Categories', icon: FolderKanban },
                   { id: 'mechanics', label: 'Mechanics Onboarding', icon: Wrench },
@@ -326,17 +553,20 @@ export default function CompanyDashboard() {
         <div className="flex items-center justify-between mb-8">
           <div>
             <h1 className="text-xl md:text-3xl font-extrabold text-white capitalize">
+              {activeTab === 'admin' && 'Admin Control Panel'}
               {activeTab === 'overview' && 'Dashboard Overview'}
               {activeTab === 'categories' && 'Manage Appliance Categories'}
               {activeTab === 'mechanics' && 'Onboard Mechanics'}
               {activeTab === 'logs' && 'Repair Logs Dashboard'}
             </h1>
             <p className="text-xs text-neutral-400 mt-1">
-              Admin console to monitor repairs, categorizations, and team performance.
+              {activeTab === 'admin' 
+                ? 'Review payment credentials, verify transactions, and manage active SaaS clients.' 
+                : 'Admin console to monitor repairs, categorizations, and team performance.'}
             </p>
           </div>
           <button
-            onClick={() => loadDashboardData(companyId)}
+            onClick={() => activeTab === 'admin' ? loadAdminData() : loadDashboardData(companyId)}
             className="flex items-center gap-1.5 bg-neutral-900 border border-neutral-800 text-neutral-400 hover:text-white px-3 py-1.5 rounded-lg text-xs font-medium hover:bg-neutral-800 transition-all cursor-pointer"
           >
             <RefreshCw className={`h-3 w-3 ${loadingData ? 'animate-spin' : ''}`} /> Sync Data
@@ -352,6 +582,173 @@ export default function CompanyDashboard() {
 
         {!loadingData && (
           <>
+            {/* Admin Control Panel Tab */}
+            {activeTab === 'admin' && isAdmin && (
+              <div className="space-y-8 animate-in fade-in duration-200">
+                {/* Stats Cards Grid for Admin */}
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                  {[
+                    { title: 'Total Registered', value: allCompanies.length, icon: Building2, color: 'text-sky-400 bg-sky-500/10' },
+                    { title: 'Pending Review', value: allCompanies.filter(c => c.subscription_status === 'pending').length, icon: ShieldAlert, color: 'text-amber-400 bg-amber-500/10' },
+                    { title: 'Approved Clients', value: allCompanies.filter(c => c.subscription_status === 'active').length, icon: UserCheck, color: 'text-emerald-400 bg-emerald-500/10' },
+                    { 
+                      title: 'Total Revenue', 
+                      value: `Rs. ${allCompanies
+                        .filter(c => c.subscription_status === 'active')
+                        .reduce((sum, c) => sum + (c.subscription_plan === 'monthly' ? 1000 : c.subscription_plan === '6months' ? 5000 : 0), 0)
+                        .toLocaleString()}`, 
+                      icon: History, 
+                      color: 'text-purple-400 bg-purple-500/10' 
+                    }
+                  ].map((stat, i) => (
+                    <div key={i} className="glass p-5 rounded-2xl border border-neutral-800/80 flex flex-col justify-between h-[120px]">
+                      <span className="text-[10px] md:text-xs font-bold text-neutral-400 uppercase tracking-wider">{stat.title}</span>
+                      <div className="flex items-end justify-between">
+                        <span className="text-lg md:text-2xl font-black text-white truncate max-w-[130px]">{stat.value}</span>
+                        <div className={`p-2.5 rounded-xl ${stat.color}`}>
+                          <stat.icon className="h-5 w-5" />
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Companies list */}
+                <div className="glass p-6 rounded-2xl border border-neutral-800 space-y-4">
+                  <h3 className="text-sm font-bold text-neutral-200 uppercase tracking-wider">Company Transactions & Account Requests</h3>
+                  
+                  {loadingAdminData ? (
+                    <div className="py-12 flex flex-col items-center justify-center text-center">
+                      <Loader2 className="h-6 w-6 text-amber-500 animate-spin mb-2" />
+                      <p className="text-xs text-neutral-500">Loading SaaS client database...</p>
+                    </div>
+                  ) : allCompanies.length === 0 ? (
+                    <p className="text-xs text-neutral-500 py-12 text-center">No companies registered yet.</p>
+                  ) : (
+                    <div className="space-y-4">
+                      {allCompanies.map((c) => (
+                        <div key={c.id} className="bg-neutral-950/80 p-5 rounded-2xl border border-neutral-900 flex flex-col lg:flex-row gap-5 items-start justify-between">
+                          <div className="space-y-3 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <h4 className="text-base font-extrabold text-white">{c.name}</h4>
+                              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase ${
+                                c.subscription_plan === 'monthly' ? 'bg-amber-500/10 text-amber-400' : 'bg-purple-500/10 text-purple-400'
+                              }`}>
+                                {c.subscription_plan === 'monthly' ? 'Rs. 1,000 / mo' : 'Rs. 5,000 / 6mo'}
+                              </span>
+                              <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
+                                c.subscription_status === 'active' 
+                                  ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/25'
+                                  : c.subscription_status === 'rejected'
+                                  ? 'bg-rose-500/10 text-rose-400 border-rose-500/25'
+                                  : 'bg-amber-500/10 text-amber-400 border-amber-500/25 animate-pulse'
+                              }`}>
+                                {c.subscription_status}
+                              </span>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5 text-xs text-neutral-400 border-t border-neutral-900 pt-2.5">
+                              <span className="flex items-center gap-1.5 truncate"><Mail className="h-3.5 w-3.5 text-neutral-500" /> {c.email}</span>
+                              <span className="flex items-center gap-1.5"><Calendar className="h-3.5 w-3.5 text-neutral-500" /> Registered: {new Date(c.created_at).toLocaleDateString()}</span>
+                            </div>
+
+                            <div className="bg-neutral-900/60 p-3 rounded-xl border border-neutral-900/80 text-xs">
+                              <p className="text-neutral-300 leading-relaxed">
+                                <strong>Payment Description:</strong> {c.payment_description || 'No description provided.'}
+                              </p>
+                            </div>
+                          </div>
+
+                          {/* Screenshot Thumbnail */}
+                          {c.payment_screenshot_url && (
+                            <div className="shrink-0 w-full lg:w-44 space-y-1.5">
+                              <span className="text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Receipt Screenshot</span>
+                              <div 
+                                onClick={() => setSelectedScreenshotModal(c.payment_screenshot_url)}
+                                className="group relative block overflow-hidden rounded-xl border border-neutral-900 hover:border-amber-500/40 h-28 bg-black transition-all cursor-pointer"
+                              >
+                                <img 
+                                  src={c.payment_screenshot_url} 
+                                  alt="Payment Receipt" 
+                                  className="w-full h-full object-cover group-hover:scale-[1.05] transition-transform duration-350"
+                                />
+                                <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white text-[10px] font-bold transition-opacity">
+                                  Zoom Receipt
+                                </div>
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Verification Actions */}
+                          <div className="shrink-0 w-full lg:w-fit flex lg:flex-col gap-2 pt-2 lg:pt-0 self-end lg:self-center">
+                            {c.subscription_status === 'pending' ? (
+                              <>
+                                <button
+                                  onClick={() => handleVerifyCompany(c.id, 'active')}
+                                  disabled={isVerifying === c.id}
+                                  className="flex-1 lg:w-28 bg-emerald-500 hover:bg-emerald-400 text-neutral-950 font-bold py-2 rounded-xl transition-all text-xs flex items-center justify-center gap-1 cursor-pointer"
+                                >
+                                  {isVerifying === c.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <UserCheck className="h-3.5 w-3.5" />} Approve
+                                </button>
+                                <button
+                                  onClick={() => handleVerifyCompany(c.id, 'rejected')}
+                                  disabled={isVerifying === c.id}
+                                  className="flex-1 lg:w-28 border border-neutral-800 hover:bg-rose-500/10 hover:border-rose-500/30 text-rose-400 font-bold py-2 rounded-xl transition-all text-xs flex items-center justify-center gap-1 cursor-pointer"
+                                >
+                                  {isVerifying === c.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <X className="h-3.5 w-3.5" />} Reject
+                                </button>
+                              </>
+                            ) : (
+                              <div className="flex gap-2 w-full">
+                                {c.subscription_status === 'active' ? (
+                                  <button
+                                    onClick={() => handleVerifyCompany(c.id, 'rejected')}
+                                    disabled={isVerifying === c.id}
+                                    className="flex-1 lg:w-28 border border-neutral-900 hover:bg-rose-500/10 hover:border-rose-500/30 text-rose-400 font-semibold py-1.5 rounded-lg transition-all text-[11px] flex items-center justify-center gap-1 cursor-pointer"
+                                  >
+                                    Revoke Access
+                                  </button>
+                                ) : (
+                                  <button
+                                    onClick={() => handleVerifyCompany(c.id, 'active')}
+                                    disabled={isVerifying === c.id}
+                                    className="flex-1 lg:w-28 bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-300 font-semibold py-1.5 rounded-lg transition-all text-[11px] flex items-center justify-center gap-1 cursor-pointer"
+                                  >
+                                    Re-Approve
+                                  </button>
+                                )}
+                              </div>
+                            )}
+
+                            {/* Reset & Delete buttons */}
+                            <div className="h-px bg-neutral-900 my-1 lg:block hidden" />
+                            
+                            <div className="flex lg:flex-col gap-2 w-full">
+                              <button
+                                onClick={() => handleResetPassword(c.id, c.name)}
+                                className="flex-1 lg:w-28 border border-neutral-800 hover:bg-neutral-900 hover:text-white text-neutral-400 font-medium py-1.5 rounded-lg transition-all text-[10px] flex items-center justify-center gap-1 cursor-pointer"
+                                title="Reset company password to 12345678"
+                              >
+                                <RefreshCw className="h-3 w-3 text-amber-500" /> Reset Pass
+                              </button>
+                              
+                              <button
+                                onClick={() => handleDeleteCompany(c.id, c.name)}
+                                className="flex-1 lg:w-28 border border-neutral-800 hover:bg-rose-950/20 hover:border-rose-900/40 hover:text-rose-400 text-neutral-400 font-medium py-1.5 rounded-lg transition-all text-[10px] flex items-center justify-center gap-1 cursor-pointer"
+                                title="Permanently delete company"
+                              >
+                                <Trash2 className="h-3 w-3 text-rose-500" /> Delete
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
             {/* Overview / Statistics Tab */}
             {activeTab === 'overview' && (
               <div className="space-y-8 animate-in fade-in duration-200">
@@ -676,6 +1073,26 @@ export default function CompanyDashboard() {
         )}
 
       </main>
+
+      {/* Zoom Receipt Modal */}
+      {selectedScreenshotModal && (
+        <div className="fixed inset-0 bg-black/90 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="relative max-w-4xl w-full max-h-[90vh] flex flex-col items-center">
+            <button
+              onClick={() => setSelectedScreenshotModal(null)}
+              className="absolute top-4 right-4 bg-neutral-900/80 hover:bg-neutral-800 text-white rounded-full p-2 border border-neutral-800/80 transition-all cursor-pointer z-10"
+              title="Close receipt viewer"
+            >
+              <X className="h-6 w-6" />
+            </button>
+            <img
+              src={selectedScreenshotModal}
+              alt="Zoomed Payment Screenshot"
+              className="max-w-full max-h-[85vh] object-contain rounded-2xl border border-neutral-800 shadow-2xl"
+            />
+          </div>
+        </div>
+      )}
 
     </div>
   );

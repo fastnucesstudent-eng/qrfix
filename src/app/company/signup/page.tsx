@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { db } from '@/lib/db';
-import { Building2, CreditCard, ArrowRight, ArrowLeft, Check, Loader2, CheckCircle2 } from 'lucide-react';
+import { Building2, CreditCard, ArrowRight, ArrowLeft, Check, Loader2, CheckCircle2, Upload } from 'lucide-react';
 import Link from 'next/link';
 
 export default function CompanySignup() {
@@ -17,8 +17,17 @@ export default function CompanySignup() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [plan, setPlan] = useState<'monthly' | '6months'>('monthly');
-  const [cardHolder, setCardHolder] = useState('');
-  const [cardNumber, setCardNumber] = useState('');
+  const [paymentDescription, setPaymentDescription] = useState('');
+  const [screenshotFile, setScreenshotFile] = useState<File | null>(null);
+  const [screenshotUrl, setScreenshotUrl] = useState('');
+  const [useMockUpload, setUseMockUpload] = useState(false);
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files && e.target.files[0]) {
+      setScreenshotFile(e.target.files[0]);
+      setError('');
+    }
+  };
 
   const handleNextStep = (e: React.FormEvent) => {
     e.preventDefault();
@@ -46,15 +55,47 @@ export default function CompanySignup() {
 
   const handleCompleteSignup = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (step === 3) {
-      if (!cardHolder || !cardNumber) {
-        setError('Please complete the billing details.');
-        return;
-      }
+    if (!paymentDescription.trim()) {
+      setError('Please add a payment description.');
+      return;
+    }
+    if (!screenshotFile && !screenshotUrl) {
+      setError('Please attach your payment screenshot.');
+      return;
     }
 
     setLoading(true);
     setError('');
+
+    let uploadedUrl = screenshotUrl;
+
+    if (screenshotFile && !uploadedUrl) {
+      try {
+        const formData = new FormData();
+        formData.append('file', screenshotFile);
+
+        const res = await fetch('/api/upload', {
+          method: 'POST',
+          body: formData
+        });
+
+        const data = await res.json();
+        if (res.ok && data.url) {
+          uploadedUrl = data.url;
+          setScreenshotUrl(data.url);
+        } else {
+          console.warn('Uploader error or Cloudinary not configured. Falling back to mock uploader.');
+          setUseMockUpload(true);
+          uploadedUrl = 'https://images.unsplash.com/photo-1616077168079-7e09a677fb2c?w=800&auto=format&fit=crop&q=60';
+          setScreenshotUrl(uploadedUrl);
+        }
+      } catch (err) {
+        console.warn('Network error uploading image, using mock image fallback.', err);
+        setUseMockUpload(true);
+        uploadedUrl = 'https://images.unsplash.com/photo-1616077168079-7e09a677fb2c?w=800&auto=format&fit=crop&q=60';
+        setScreenshotUrl(uploadedUrl);
+      }
+    }
 
     try {
       const { data, error: dbError } = await db.createCompany({
@@ -62,7 +103,9 @@ export default function CompanySignup() {
         email: email.toLowerCase(),
         password,
         subscription_plan: plan,
-        subscription_status: 'active' // Dummy payment approved
+        subscription_status: 'pending', // Starts as pending verification
+        payment_screenshot_url: uploadedUrl,
+        payment_description: paymentDescription
       });
 
       if (dbError) {
@@ -80,7 +123,7 @@ export default function CompanySignup() {
         setStep(4);
         setTimeout(() => {
           router.push('/company/dashboard');
-        }, 2000);
+        }, 3000);
       }
     } catch (err) {
       setError('An error occurred. Please try again.');
@@ -254,10 +297,10 @@ export default function CompanySignup() {
                   <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${
                     plan === '6months' ? 'bg-amber-500/20 text-amber-400' : 'bg-neutral-800 text-neutral-400'
                   }`}>
-                    6 Months (Save 50%)
+                    6 Months (Save 17%)
                   </span>
                   <div className="mt-3">
-                    <span className="text-2xl font-black text-white">Rs. 3,000</span>
+                    <span className="text-2xl font-black text-white">Rs. 5,000</span>
                     <span className="text-xs text-neutral-400 font-semibold">/6mo</span>
                   </div>
                   <p className="text-[11px] text-neutral-400 mt-2 leading-relaxed">
@@ -287,59 +330,95 @@ export default function CompanySignup() {
           </div>
         )}
 
-        {/* Step 3: Checkout payment simulation */}
+        {/* Step 3: NayaPay Checkout */}
         {step === 3 && (
           <form onSubmit={handleCompleteSignup} className="space-y-6">
             <div className="space-y-2">
               <h2 className="text-2xl font-black text-white flex items-center gap-2">
                 <CreditCard className="text-amber-500" />
-                Simulated Checkout
+                NayaPay Payment
               </h2>
               <p className="text-neutral-400 text-xs md:text-sm">
-                Enter mock payment details to activate your plan. No real funds will be charged.
+                Send the subscription fee to our NayaPay account and upload the receipt screenshot below.
               </p>
             </div>
 
-            <div className="bg-neutral-950 border border-neutral-800/80 rounded-2xl p-4 space-y-3">
-              <div className="flex justify-between items-center text-xs text-neutral-400">
+            <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-5 space-y-4 shadow-inner">
+              <div className="flex justify-between items-center text-xs text-neutral-400 pb-2 border-b border-neutral-900/60">
                 <span>Selected Plan</span>
-                <span className="font-bold text-white uppercase">{plan} Billing</span>
+                <span className="font-bold text-amber-500 uppercase">
+                  {plan === 'monthly' ? '1 Month (Rs. 1,000)' : '6 Months (Rs. 5,000)'}
+                </span>
               </div>
-              <div className="flex justify-between items-center text-sm font-bold text-neutral-200">
-                <span>Total Amount Due</span>
-                <span className="text-amber-500">{plan === 'monthly' ? 'Rs. 1,000' : 'Rs. 3,000'}</span>
+              
+              <div className="space-y-2">
+                <span className="text-[10px] uppercase font-bold text-neutral-500 tracking-wider">Transfer Funds to NayaPay:</span>
+                <div className="grid grid-cols-2 gap-y-2 text-xs pt-1">
+                  <span className="text-neutral-400">Account Number:</span>
+                  <span className="text-white font-mono font-bold text-right selection:bg-amber-500/30">03054454090</span>
+                  
+                  <span className="text-neutral-400">Account Name:</span>
+                  <span className="text-white font-bold text-right">Muhammad Subhan Malik</span>
+                  
+                  <span className="text-neutral-400">Total Amount:</span>
+                  <span className="text-amber-500 font-extrabold text-right">
+                    {plan === 'monthly' ? 'Rs. 1,000' : 'Rs. 5,000'}
+                  </span>
+                </div>
               </div>
             </div>
 
             <div className="space-y-4">
               <div>
                 <label className="block text-xs font-bold text-neutral-400 uppercase tracking-wider mb-2">
-                  Cardholder Name
+                  Transaction / Payment Description
                 </label>
-                <input
-                  type="text"
+                <textarea
                   required
-                  placeholder="e.g. John Doe"
-                  value={cardHolder}
-                  onChange={(e) => setCardHolder(e.target.value)}
-                  className="w-full bg-neutral-950 border border-neutral-800 focus:border-amber-500 focus:outline-none rounded-xl px-4 py-3 text-sm text-neutral-200 placeholder-neutral-700 transition-colors"
+                  rows={2}
+                  placeholder="e.g. Sent Rs 1000 from NayaPay account 0321XXXXXXX. Ref ID: 123456"
+                  value={paymentDescription}
+                  onChange={(e) => setPaymentDescription(e.target.value)}
+                  className="w-full bg-neutral-950 border border-neutral-800 focus:border-amber-500 focus:outline-none rounded-xl px-4 py-3 text-sm text-neutral-200 placeholder-neutral-700 transition-colors resize-none"
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-neutral-400 uppercase tracking-wider mb-2">
-                  Card Number (Simulated)
+                  Attach Payment Screenshot
                 </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="xxxx xxxx xxxx xxxx"
-                  value={cardNumber}
-                  onChange={(e) => setCardNumber(e.target.value)}
-                  className="w-full bg-neutral-950 border border-neutral-800 focus:border-amber-500 focus:outline-none rounded-xl px-4 py-3 text-sm text-neutral-200 placeholder-neutral-700 transition-colors"
-                />
+                <div className="relative group border border-dashed border-neutral-800 rounded-xl p-6 bg-neutral-950/40 hover:border-amber-500/50 hover:bg-neutral-950/80 transition-all flex flex-col items-center justify-center text-center cursor-pointer">
+                  <input
+                    type="file"
+                    required
+                    accept="image/*"
+                    onChange={handleFileChange}
+                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
+                  />
+                  {screenshotFile ? (
+                    <div className="space-y-2">
+                      <div className="text-xs font-semibold text-emerald-400 flex items-center gap-1.5 justify-center">
+                        <Check className="h-4 w-4" /> Receipt Selected
+                      </div>
+                      <span className="text-[11px] text-neutral-300 font-mono block truncate max-w-xs">{screenshotFile.name}</span>
+                      <span className="text-[10px] text-neutral-500">Click or drag new image to replace</span>
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      <Upload className="h-6 w-6 text-neutral-500 group-hover:text-amber-500 transition-colors mb-1" />
+                      <span className="text-[11px] text-neutral-400 block font-medium">Click to upload or drag receipt screenshot</span>
+                      <span className="text-[9px] text-neutral-600 block">Accepted formats: PNG, JPG, JPEG</span>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
+
+            {useMockUpload && (
+              <div className="bg-amber-950/20 border border-amber-900/50 text-amber-400 p-3 rounded-xl text-xs leading-relaxed">
+                <strong>Notice:</strong> Cloudinary environment credentials are not active. The app will complete your registration using a premium mock receipt image.
+              </div>
+            )}
 
             {error && <p className="text-xs text-rose-400 font-semibold">{error}</p>}
 
@@ -361,7 +440,7 @@ export default function CompanySignup() {
                   <Loader2 className="h-4 w-4 animate-spin" />
                 ) : (
                   <>
-                    I have paid for this <Check className="h-4 w-4" />
+                    Submit For Review <Check className="h-4 w-4" />
                   </>
                 )}
               </button>
@@ -373,12 +452,12 @@ export default function CompanySignup() {
         {step === 4 && (
           <div className="py-8 flex flex-col items-center justify-center text-center space-y-4 animate-in zoom-in duration-350">
             <div className="bg-amber-500/10 text-amber-500 p-4 rounded-full border border-amber-500/20">
-              <CheckCircle2 className="h-12 w-12" />
+              <CheckCircle2 className="h-12 w-12 text-amber-500 animate-pulse" />
             </div>
-            <h2 className="text-2xl font-black text-white">Payment Received!</h2>
-            <p className="text-neutral-400 text-xs md:text-sm max-w-xs">
-              Thank you! Your company account is active under the{' '}
-              <strong className="text-amber-500 uppercase">{plan}</strong> plan. Redirecting to your dashboard...
+            <h2 className="text-2xl font-black text-white">Registration Submitted!</h2>
+            <p className="text-neutral-400 text-xs md:text-sm max-w-xs leading-relaxed">
+              Thank you! Your company account is registered under the{' '}
+              <strong className="text-amber-500 uppercase">{plan}</strong> plan and is now pending admin verification. Redirecting to your dashboard...
             </p>
             <Loader2 className="h-5 w-5 text-amber-500 animate-spin mt-2" />
           </div>
